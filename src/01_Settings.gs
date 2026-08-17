@@ -125,3 +125,31 @@ function setupSettingsSheet() {
   sh.setColumnWidth(3, 420);
   sh.getRange(2, 2, rows.length - 1, 1).setNumberFormat('@'); // keep JSON as text
 }
+
+/**
+ * Upserts one Settings row. Creates the sheet (pre-filled) if it is missing.
+ * Used when the user rebinds the engine to a different data tab.
+ */
+function writeSetting_(key, value) {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var sh = ss.getSheetByName(CONFIG.SETTINGS_SHEET_NAME);
+  if (!sh) {
+    setupSettingsSheet();
+    sh = ss.getSheetByName(CONFIG.SETTINGS_SHEET_NAME);
+  }
+  if (!sh) return;
+
+  var last = Math.max(sh.getLastRow(), 1);
+  var keys = sh.getRange(1, 1, last, 1).getValues();
+  var out = Array.isArray(value) || (value !== null && typeof value === 'object')
+    ? JSON.stringify(value) : value;
+
+  for (var i = 1; i < keys.length; i++) {
+    if (String(keys[i][0] || '').trim() === key) {
+      sh.getRange(i + 1, 2).setValue(out).setNumberFormat('@');
+      return;
+    }
+  }
+  sh.appendRow([key, out, '']);
+  sh.getRange(sh.getLastRow(), 2).setNumberFormat('@');
+}

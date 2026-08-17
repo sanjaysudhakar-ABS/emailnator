@@ -13,7 +13,7 @@ Setup is in [SETUP.md](SETUP.md).
 at run time, so the same script works against any CSV you paste in. Resolution
 order per field:
 
-1. the **Mapping** sheet (you type the exact header text), then
+1. the **Mapping** sheet (you type — or pick from a dropdown — the exact header text), then
 2. alias matching against the header row — `Email`, `E-Mail Address`,
    `Work Email`, `emailid`… all resolve to `EMAIL`, ignoring case, spaces and
    punctuation, then
@@ -22,6 +22,10 @@ order per field:
 Only `EMAIL` is required. Everything else is optional, and **every column you
 paste in is usable as a merge tag by its own header name** — `{{Deal Size}}`,
 `{{Region}}`, whatever you have.
+
+To point the engine at a different tab (or a fresh CSV with different headers),
+open that sheet and run **Use active sheet as data source** — it rebinds
+`SHEET_NAME`, appends `Status`/`Check_*` if needed, and rebuilds Mapping.
 
 **Limits are not hard-coded either.** Batch size, gaps, warm-up ramp, sending
 window, timezone, template names and subject lines all live on a **Settings**

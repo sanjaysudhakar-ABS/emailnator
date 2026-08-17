@@ -4,6 +4,7 @@ function onOpen() {
   SpreadsheetApp.getUi()
     .createMenu('StealthGear Outreach')
     .addItem('1. Prepare sheet', 'setupSheet')
+    .addItem('1b. Use active sheet as data source', 'useActiveSheetAsDataSource')
     .addItem('2. Set up mapping', 'setupMappingSheet')
     .addItem('3. Set up settings', 'setupSettingsSheet')
     .addSeparator()

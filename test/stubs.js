@@ -95,6 +95,14 @@ class FakeRange {
   setFontStyle() { return this; }
   setHorizontalAlignment() { return this; }
   setNumberFormat() { return this; }
+  setDataValidation(rule) {
+    this.sheet._validations = this.sheet._validations || [];
+    this.sheet._validations.push({
+      row: this.row, col: this.col, numRows: this.numRows, numCols: this.numCols, rule: rule
+    });
+    return this;
+  }
+  clearDataValidations() { return this; }
 }
 
 class FakeSheet {
@@ -155,10 +163,12 @@ class FakeSheet {
 }
 
 class FakeSpreadsheet {
-  constructor() { this.sheets = []; }
+  constructor() { this.sheets = []; this.active = null; }
   getSheetByName(name) { return this.sheets.find(s => s.name === name) || null; }
   insertSheet(name) { const s = new FakeSheet(name, []); this.sheets.push(s); return s; }
   addSheet(sheet) { this.sheets.push(sheet); return sheet; }
+  getActiveSheet() { return this.active || this.sheets[0] || null; }
+  setActiveSheet(sheet) { this.active = sheet; return sheet; }
 }
 
 // ---------- environment factory ----------
@@ -200,7 +210,17 @@ function makeEnv(options) {
         };
       },
       flush: () => {},
-      newConditionalFormatRule: cfRule
+      newConditionalFormatRule: cfRule,
+      newDataValidation: () => {
+        const rule = {
+          _list: null,
+          requireValueInList(list) { rule._list = list.slice(); return rule; },
+          setAllowInvalid() { return rule; },
+          setHelpText() { return rule; },
+          build() { return rule; }
+        };
+        return rule;
+      }
     },
     Utilities: {
       formatDate,

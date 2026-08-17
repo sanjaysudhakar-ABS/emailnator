@@ -98,6 +98,82 @@ test('required field left unmapped is reported, not guessed', () => {
   sameJson(schema.missing, ['EMAIL']);
 });
 
+test('listUserHeaders_ excludes Status and Check_* columns', () => {
+  const env = load();
+  const sheet = new FakeSheet('Contacts', [
+    ['Work Email', 'Org', 'Status', 'Check_Status', 'Deal Size'],
+    ['a@b.com', 'Acme', '', '', 10]
+  ]);
+  env._test.ss.addSheet(sheet);
+  sameJson(env.listUserHeaders_(sheet), ['Work Email', 'Org', 'Deal Size']);
+});
+
+test('setupMappingSheet writes a header catalog and dropdown list', () => {
+  const env = load();
+  const sheet = new FakeSheet('Contacts', [
+    ['Work Email', 'Contact Name', 'Organisation', 'Region'],
+    ['a@b.com', 'Asha', 'Acme', 'West']
+  ]);
+  env._test.ss.addSheet(sheet);
+  env.setupMappingSheet();
+
+  const map = env._test.ss.getSheetByName('Mapping');
+  assert.ok(map, 'Mapping sheet created');
+  assert.strictEqual(map._get(1, 1), 'Field');
+  assert.strictEqual(map._get(2, 1), 'EMAIL');
+  assert.strictEqual(map._get(2, 2), 'Work Email');
+  assert.strictEqual(map._get(1, 7), 'Available headers on "Contacts"');
+  assert.strictEqual(map._get(2, 7), 'Work Email');
+  assert.ok(String(map._get(2, 8)).includes('EMAIL'));
+  assert.ok(map._validations && map._validations.length > 0, 'dropdown installed on column B');
+  assert.ok(map._validations[0].rule._list.includes('Region'));
+});
+
+test('useActiveSheetAsDataSource rebinds SHEET_NAME and remaps headers', () => {
+  const env = load();
+  const oldSheet = new FakeSheet('Contacts', [
+    ['Email', 'FirstName'],
+    ['old@b.com', 'Old']
+  ]);
+  const newSheet = new FakeSheet('Q3 Leads', [
+    ['Primary Email', 'Person', 'Firm'],
+    ['new@b.com', 'Asha', 'Acme']
+  ]);
+  env._test.ss.addSheet(oldSheet);
+  env._test.ss.addSheet(newSheet);
+  env._test.ss.setActiveSheet(newSheet);
+
+  env.useActiveSheetAsDataSource();
+
+  assert.strictEqual(env.CONFIG.SHEET_NAME, 'Q3 Leads');
+  const settings = env._test.ss.getSheetByName('Settings');
+  assert.ok(settings, 'Settings sheet created so the rebinding persists');
+  const settingsSnap = settings.snapshot();
+  const sheetNameRow = settingsSnap.find(r => r[0] === 'SHEET_NAME');
+  assert.ok(sheetNameRow, 'SHEET_NAME row present');
+  assert.strictEqual(sheetNameRow[1], 'Q3 Leads');
+
+  const schema = env.getSchema_(false);
+  assert.strictEqual(schema.col.EMAIL, 1);
+  assert.strictEqual(schema.headers[0], 'Primary Email');
+  assert.strictEqual(schema.col.FIRSTNAME, 2);
+  assert.strictEqual(schema.col.COMPANY, 3);
+  assert.ok(schema.col.CHECK_STATUS > 3, 'audit columns appended on the new sheet');
+  assert.strictEqual(newSheet._get(2, 1), 'new@b.com', 'source data untouched');
+});
+
+test('useActiveSheetAsDataSource refuses control sheets', () => {
+  const env = load();
+  const contacts = new FakeSheet('Contacts', [['Email'], ['a@b.com']]);
+  const mapping = new FakeSheet('Mapping', [['Field'], ['EMAIL']]);
+  env._test.ss.addSheet(contacts);
+  env._test.ss.addSheet(mapping);
+  env._test.ss.setActiveSheet(mapping);
+  env.useActiveSheetAsDataSource();
+  assert.strictEqual(env.CONFIG.SHEET_NAME, 'Contacts', 'SHEET_NAME left alone');
+  assert.ok(env._test.uiCalls.some(m => /control sheet/i.test(m)));
+});
+
 test('state and audit columns are appended without moving user data', () => {
   const env = load();
   const sheet = new FakeSheet('Contacts', [

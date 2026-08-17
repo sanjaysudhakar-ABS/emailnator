@@ -194,14 +194,45 @@ function cellText_(row, schema, field) {
 }
 
 /**
+ * User-facing headers on a data sheet: everything that is not a script-owned
+ * Status/Check_* column. Used to build the Mapping picker for new datasets.
+ */
+function listUserHeaders_(sheet) {
+  var lastCol = Math.max(sheet.getLastColumn(), 1);
+  var headers = sheet.getRange(1, 1, 1, lastCol).getValues()[0];
+  var managed = {};
+  Object.keys(STATE_FIELDS).forEach(function (f) {
+    managed[normalizeHeader_(STATE_FIELDS[f].label)] = true;
+  });
+  Object.keys(AUDIT_FIELDS).forEach(function (f) {
+    managed[normalizeHeader_(AUDIT_FIELDS[f].label)] = true;
+  });
+
+  var out = [];
+  var seen = {};
+  for (var i = 0; i < headers.length; i++) {
+    var h = String(headers[i] || '').trim();
+    if (!h) continue;
+    var n = normalizeHeader_(h);
+    if (managed[n] || seen[n]) continue;
+    seen[n] = true;
+    out.push(h);
+  }
+  return out;
+}
+
+/**
  * Writes the mapping the script resolved into a Mapping sheet, so you can see
- * and correct it. Editing a header there re-points the field without code
- * changes.
+ * and correct it. Column B is editable and gets a dropdown of every header on
+ * the bound data sheet — paste a new CSV with different names, re-run this,
+ * and remapping is a pick from the list.
  */
 function setupMappingSheet() {
   applySettings_();
   invalidateSchema_();
-  var schema = buildSchema_(contactSheet_(), false);
+  var dataSheet = contactSheet_();
+  var schema = buildSchema_(dataSheet, false);
+  var available = listUserHeaders_(dataSheet);
 
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   var sh = ss.getSheetByName(CONFIG.MAPPING_SHEET_NAME);
@@ -218,30 +249,124 @@ function setupMappingSheet() {
       col ? String(schema.headers[col - 1]) : '',
       def.required ? 'yes' : 'no',
       col ? schema.source[f] : 'not found',
-      col ? '' : 'Type the exact header text here to map it'
+      col ? '' : (def.required
+        ? 'REQUIRED — pick the matching header from the dropdown'
+        : 'Optional — leave blank if this dataset has no such column')
     ]);
   });
 
   sh.getRange(1, 1, rows.length, 5).setValues(rows);
   sh.getRange(1, 1, 1, 5).setFontWeight('bold').setBackground('#0b0c0d').setFontColor('#ffffff');
   sh.setFrozenRows(1);
-  sh.autoResizeColumns(1, 5);
+
+  // Dropdown on column B so remapping a new dataset is pick-from-list, not
+  // type-the-exact-text. Invalid values are still allowed so free typing works.
+  if (available.length && rows.length > 1) {
+    var rule = SpreadsheetApp.newDataValidation()
+      .requireValueInList(available, true)
+      .setAllowInvalid(true)
+      .setHelpText('Headers found on "' + CONFIG.SHEET_NAME + '"')
+      .build();
+    sh.getRange(2, 2, rows.length - 1, 1).setDataValidation(rule);
+  }
+
+  // Side catalog: every header on the bound sheet, so you can see what is there
+  // when the dataset changes.
+  var catalog = [['Available headers on "' + CONFIG.SHEET_NAME + '"', 'Used by']];
+  available.forEach(function (h) {
+    var usedBy = [];
+    Object.keys(schema.col).forEach(function (f) {
+      if (!INPUT_FIELDS[f]) return;
+      if (normalizeHeader_(schema.headers[schema.col[f] - 1]) === normalizeHeader_(h)) {
+        usedBy.push(f);
+      }
+    });
+    catalog.push([h, usedBy.join(', ') || '— (usable as {{' + h + '}} merge tag)']);
+  });
+  if (catalog.length === 1) catalog.push(['(no headers found)', '']);
+
+  sh.getRange(1, 7, catalog.length, 2).setValues(catalog);
+  sh.getRange(1, 7, 1, 2).setFontWeight('bold').setBackground('#0b0c0d').setFontColor('#ffffff');
 
   var note = sh.getRange(rows.length + 2, 1);
   note.setValue(
-    'Column B is the only editable column. Put the exact header text from your ' +
-    'data sheet next to each field. Leave blank for fields you do not have — ' +
-    'only fields marked required must be mapped.'
+    'Bound data sheet: "' + CONFIG.SHEET_NAME + '". Column B is the only editable ' +
+    'mapping column — pick a header from the dropdown, or type the exact text. ' +
+    'Leave optional fields blank. To point at a different dataset, open that ' +
+    'sheet and run "Use active sheet as data source", then re-run this.'
   );
   note.setFontStyle('italic');
 
+  sh.autoResizeColumns(1, 5);
+  sh.autoResizeColumns(7, 2);
+  sh.setColumnWidth(2, 260);
+  sh.setColumnWidth(8, 320);
+
+  var mappedCount = Object.keys(INPUT_FIELDS).filter(function (f) { return !!schema.col[f]; }).length;
   var unusable = schema.missing.map(function (f) { return INPUT_FIELDS[f].label; });
   ui_().alert(
-    'Mapping sheet ready.\n\n' +
-    'Detected: ' + Object.keys(INPUT_FIELDS).filter(function (f) { return !!schema.col[f]; }).length +
-    ' of ' + Object.keys(INPUT_FIELDS).length + ' fields.\n' +
+    'Mapping for "' + CONFIG.SHEET_NAME + '"\n\n' +
+    'Detected: ' + mappedCount + ' of ' + Object.keys(INPUT_FIELDS).length + ' fields.\n' +
+    'Headers on sheet: ' + available.length + '\n' +
     (unusable.length ? 'Still unmapped and required: ' + unusable.join(', ') + '\n' : '') +
     (schema.ambiguous.length ? 'Ambiguous headers: ' + schema.ambiguous.join('; ') + '\n' : '') +
-    '\nEdit column B on the Mapping sheet to correct anything.'
+    '\nEdit column B (dropdown) to remap any field. Extra columns stay as merge tags.'
   );
+}
+
+/**
+ * Rebinds the engine to whichever sheet is currently active. Use this when you
+ * paste a new CSV into a different tab (or rename the data tab) — it updates
+ * SHEET_NAME on the Settings sheet, appends Status/Check_* columns if needed,
+ * and rebuilds the Mapping sheet against the new headers. Source cells are
+ * never rewritten.
+ */
+function useActiveSheetAsDataSource() {
+  applySettings_();
+
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var active = ss.getActiveSheet();
+  if (!active) { ui_().alert('No active sheet.'); return; }
+
+  var name = active.getName();
+  var reserved = [
+    CONFIG.MAPPING_SHEET_NAME, CONFIG.SETTINGS_SHEET_NAME,
+    CONFIG.LOG_SHEET_NAME, CONFIG.SUPPRESSION_SHEET_NAME
+  ];
+  if (reserved.indexOf(name) > -1) {
+    ui_().alert(
+      '"' + name + '" is a control sheet, not a contact list.\n\n' +
+      'Click the tab that holds your data, then run this again.'
+    );
+    return;
+  }
+
+  if (active.getLastRow() < 1 || !String(active.getRange(1, 1).getValue() || '').trim()) {
+    ui_().alert(
+      'Sheet "' + name + '" has no header row.\n\n' +
+      'Put column headers in row 1, paste your data under them, then retry.'
+    );
+    return;
+  }
+
+  CONFIG.SHEET_NAME = name;
+  writeSetting_('SHEET_NAME', name);
+  invalidateSchema_();
+
+  var schema = buildSchema_(active, true);
+  SCHEMA_CACHE = schema;
+  active.getRange(1, 1, 1, Math.max(active.getLastColumn(), 1)).setFontWeight('bold');
+  active.setFrozenRows(1);
+
+  if (!ss.getSheetByName(CONFIG.LOG_SHEET_NAME)) {
+    var log = ss.insertSheet(CONFIG.LOG_SHEET_NAME);
+    log.getRange(1, 1, 1, 6)
+       .setValues([['Timestamp', 'Email', 'Step', 'Subject', 'Result', 'Detail']])
+       .setFontWeight('bold');
+    log.setFrozenRows(1);
+  }
+  setupSuppressionSheet();
+
+  // Rebuild Mapping against the new headers (alerts on its own).
+  setupMappingSheet();
 }

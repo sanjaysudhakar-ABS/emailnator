@@ -35,16 +35,18 @@ tells you which path is active.
    The script appends its own `Status…Notes` and `Check_*` columns to the right
    and leaves your data exactly as it is.
 3. **2. Set up mapping.**
-   It writes out which header it matched to which field. Only `Email` must be
-   mapped. If anything is wrong or missing, type the exact header text in
-   column B of the Mapping sheet — no code change needed.
+   Writes which header matched each field, plus a catalog of every header on
+   the bound sheet. Only `Email` must be mapped. Column B has a dropdown of
+   available headers — pick to remap, or leave optional fields blank.
 4. **3. Set up settings.**
    Creates the Settings sheet pre-filled with the current values. Change batch
    size, warm-up ramp, sending window, timezone, template names, subject lines
    and so on there.
 
-Using a sheet that is not called `Contacts`? Set `SHEET_NAME` on the Settings
-sheet first, then re-run "Prepare sheet".
+Using a different tab (or a fresh CSV with different headers)? Open that tab
+and run **1b. Use active sheet as data source**. It sets `SHEET_NAME`, appends
+`Status`/`Check_*` if needed, and rebuilds Mapping. Source cells are never
+rewritten.
 
 ## 3. Write the three drafts
 
