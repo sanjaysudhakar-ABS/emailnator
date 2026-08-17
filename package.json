@@ -1,0 +1,10 @@
+{
+  "name": "stealthgear-outreach-engine",
+  "version": "1.0.0",
+  "description": "Google Apps Script outreach sequencer for Gmail + Google Sheets, with configurable column mapping and a non-destructive data check.",
+  "private": true,
+  "scripts": {
+    "test": "node test/run.js"
+  },
+  "license": "UNLICENSED"
+}
